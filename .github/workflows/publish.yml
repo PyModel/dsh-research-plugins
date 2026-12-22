@@ -5,6 +5,10 @@ on:
     types: [published]
   workflow_dispatch:
 
+# npm trusted publishing: each package's Trusted Publisher must allow this
+# repository and workflow (`publish.yml`) to run direct `npm publish`.
+# npm exchanges GitHub's short-lived OIDC token for a package-scoped token and
+# publishes provenance automatically; no long-lived NPM_TOKEN is stored.
 permissions:
   id-token: write
   contents: read
@@ -24,13 +28,10 @@ jobs:
         with:
           node-version: "24"
           registry-url: "https://registry.npmjs.org"
-          cache: pnpm
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
-      - run: pnpm -r publish --access public --no-git-checks
-        env:
-          # Provenance attests the tarball to this workflow run (needs id-token: write).
-          # Once each package has this workflow registered as an npm trusted publisher,
-          # npm authenticates via OIDC and NPM_TOKEN can be deleted.
-          NPM_CONFIG_PROVENANCE: "true"
-          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      - name: Publish to npm with OIDC
+        run: |
+          npm publish ./packages/dsh-mcp-context7 --access public
+          npm publish ./packages/dsh-mcp-firecrawl --access public
+          npm publish ./packages/dsh-tavily --access public
