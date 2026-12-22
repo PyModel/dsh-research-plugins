@@ -5,10 +5,11 @@ on:
     types: [published]
   workflow_dispatch:
 
-# npm trusted publishing: each package's Trusted Publisher must allow this
-# repository and workflow (`publish.yml`) to run direct `npm publish`.
+# Preferred: npm trusted publishing. Each package's Trusted Publisher must
+# allow this repository and workflow (`publish.yml`) to run direct `npm publish`.
 # npm exchanges GitHub's short-lived OIDC token for a package-scoped token and
-# publishes provenance automatically; no long-lived NPM_TOKEN is stored.
+# publishes provenance automatically. A valid NPM_TOKEN remains a fallback for
+# packages that still use token-based publishing.
 permissions:
   id-token: write
   contents: read
@@ -27,21 +28,16 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
-          # Do not set registry-url: setup-node would write a placeholder
-          # NODE_AUTH_TOKEN, which masks npm's automatic OIDC detection.
+          registry-url: "https://registry.npmjs.org"
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
-      - name: Check OIDC availability
+      - name: Publish to npm
+        env:
+          # npm CLI tries GitHub OIDC first for packages with a Trusted Publisher.
+          # The token remains a fallback for packages still using token access.
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+          NPM_CONFIG_PROVENANCE: "true"
         run: |
-          node --version
-          npm --version
-          if [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
-            echo "GitHub OIDC request variables are available"
-          else
-            echo "GitHub OIDC request variables are missing"
-          fi
-      - name: Publish to npm with OIDC
-        run: |
-          npm publish ./packages/dsh-mcp-context7 --access public --loglevel verbose
-          npm publish ./packages/dsh-mcp-firecrawl --access public --loglevel verbose
-          npm publish ./packages/dsh-tavily --access public --loglevel verbose
+          npm publish ./packages/dsh-mcp-context7 --access public
+          npm publish ./packages/dsh-mcp-firecrawl --access public
+          npm publish ./packages/dsh-tavily --access public
