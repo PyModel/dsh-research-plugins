@@ -31,8 +31,17 @@ jobs:
           # NODE_AUTH_TOKEN, which masks npm's automatic OIDC detection.
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
+      - name: Check OIDC availability
+        run: |
+          node --version
+          npm --version
+          if [ -n "${ACTIONS_ID_TOKEN_REQUEST_URL:-}" ] && [ -n "${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}" ]; then
+            echo "GitHub OIDC request variables are available"
+          else
+            echo "GitHub OIDC request variables are missing"
+          fi
       - name: Publish to npm with OIDC
         run: |
-          npm publish ./packages/dsh-mcp-context7 --access public
-          npm publish ./packages/dsh-mcp-firecrawl --access public
-          npm publish ./packages/dsh-tavily --access public
+          npm publish ./packages/dsh-mcp-context7 --access public --loglevel verbose
+          npm publish ./packages/dsh-mcp-firecrawl --access public --loglevel verbose
+          npm publish ./packages/dsh-tavily --access public --loglevel verbose
