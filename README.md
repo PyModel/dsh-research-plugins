@@ -1,50 +1,22 @@
-# dsh-research-plugins
+# PyModel · DSH Research Plugins
 
-<p align="center">
-  <strong>Research plugins for <a href="https://github.com/deepseek-ai/deepseek-harness">DeepSeek Harness</a></strong> — a pnpm monorepo adding web search and MCP (Model Context Protocol) bridges for AI research, web scraping, and live documentation to your DSH agent.
-</p>
+Web search, web scraping, and current library documentation for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH).
 
-<p align="center">
-  <a href="https://github.com/PyModel/dsh-research-plugins"><img src="https://img.shields.io/github/stars/PyModel/dsh-research-plugins?style=flat-square&label=stars&color=4f8ef7" alt="GitHub stars"></a>
-  <a href="https://github.com/PyModel/dsh-research-plugins"><img src="https://img.shields.io/github/forks/PyModel/dsh-research-plugins?style=flat-square&label=forks&color=4f8ef7" alt="GitHub forks"></a>
-  <a href="https://www.npmjs.com/package/@pymodel/dsh-tavily"><img src="https://img.shields.io/npm/v/@pymodel/dsh-tavily?style=flat-square&label=@pymodel/dsh-tavily&color=cb3837" alt="@pymodel/dsh-tavily on npm"></a>
-  <a href="https://www.npmjs.com/package/dsh-mcp-firecrawl"><img src="https://img.shields.io/npm/v/dsh-mcp-firecrawl?style=flat-square&label=dsh-mcp-firecrawl&color=cb3837" alt="dsh-mcp-firecrawl on npm"></a>
-  <a href="https://www.npmjs.com/package/dsh-mcp-context7"><img src="https://img.shields.io/npm/v/dsh-mcp-context7?style=flat-square&label=dsh-mcp-context7&color=cb3837" alt="dsh-mcp-context7 on npm"></a>
-  <a href="https://github.com/PyModel/dsh-research-plugins/blob/main/LICENSE"><img src="https://img.shields.io/github/license/PyModel/dsh-research-plugins?style=flat-square&color=blue" alt="MIT license"></a>
-    <a href="https://github.com/PyModel/pythinker-code"><img src="https://komarev.com/ghpvc/?username=PyModel-pythinker-code&label=visitors&color=4f46e5&style=flat-square" alt="visitors"></a>
-</p>
+![DSH 0.3](https://img.shields.io/badge/DSH-0.3-4f8ef7) [![@pymodel/dsh-tavily](https://img.shields.io/npm/v/@pymodel/dsh-tavily?label=%40pymodel%2Fdsh-tavily&color=cb3837)](https://www.npmjs.com/package/@pymodel/dsh-tavily) [![dsh-mcp-firecrawl](https://img.shields.io/npm/v/dsh-mcp-firecrawl?label=dsh-mcp-firecrawl&color=cb3837)](https://www.npmjs.com/package/dsh-mcp-firecrawl) [![dsh-mcp-context7](https://img.shields.io/npm/v/dsh-mcp-context7?label=dsh-mcp-context7&color=cb3837)](https://www.npmjs.com/package/dsh-mcp-context7) [![MIT](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
 
-<p align="center">
-  <a href="#what-this-is">What this is</a> ·
-  <a href="#install">Install</a> ·
-  <a href="#api-keys">API keys</a> ·
-  <a href="#repo-layout">Repo layout</a> ·
-  <a href="#license">License</a>
-</p>
+## Plugins
 
----
+| Package | Adds | Updates |
+| --- | --- | --- |
+| [`@pymodel/dsh-tavily`](packages/dsh-tavily) | Tavily web search provider with a settings card (keyless or API key), plus a Tavily MCP bridge | Automatic for registry installs |
+| [`dsh-mcp-firecrawl`](packages/dsh-mcp-firecrawl) | Firecrawl MCP bridge (`mcp__firecrawl__*`); keyless tools work out of the box | Plugins page |
+| [`dsh-mcp-context7`](packages/dsh-mcp-context7) | Context7 MCP bridge (`mcp__context7__*`) | Plugins page |
 
-## What this is
-
-**dsh-research-plugins** gives your [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH) agent three research superpowers it does not have out of the box:
-
-- **Web search** via the [Tavily Search API](https://tavily.com) — a settings toggle that swaps the built-in DeepSeek search for Tavily, with keyless search support.
-- **Web scraping & crawling** via the [Firecrawl](https://firecrawl.dev) MCP server — scrape, crawl, map, and search the open web inside tool calls.
-- **Up-to-date library docs** via the [Context7](https://context7.com) MCP server — on-demand documentation and code examples for any library or framework.
-
-Everything is delivered as drop-in **DSH plugins** — no vendor lock-in, no forks, just a `dsh plugin add` away.
-
-| Package | What it adds |
-|---|---|
-| [`@pymodel/dsh-tavily`](packages/dsh-tavily) | Tavily Search API as a web search provider (settings toggle, keyless search) + a Tavily MCP bridge (`tavily_search` / `tavily_extract` keyless; `tavily_crawl` / `tavily_map` / `tavily_research` with a key) |
-| [`dsh-mcp-firecrawl`](packages/dsh-mcp-firecrawl) | Firecrawl MCP: keyless `search` / `scrape` / `parse`; full tool surface with an API key |
-| [`dsh-mcp-context7`](packages/dsh-mcp-context7) | Context7 MCP: `mcp__context7__*` up-to-date library docs and code examples |
-
----
+All three are drop-in bundles for DSH 0.3 and ship icons, English and Chinese titles, and zero-build packages. They require **DSH `>=0.3.0-rc.4 <0.4.0-0`** (tested with 0.3.0-rc.4). DSH 0.2 and earlier need the previous releases.
 
 ## Install
 
-Each package installs independently into a DSH profile:
+From npm (recommended for updates):
 
 ```sh
 dsh plugin --profile web add @pymodel/dsh-tavily
@@ -53,84 +25,49 @@ dsh plugin --profile web add dsh-mcp-context7
 dsh web
 ```
 
-Or follow GitHub (this repo, latest commits):
+DSH Desktop uses the `desktop` profile, not `web`:
+
+```sh
+dsh plugin --profile desktop add @pymodel/dsh-tavily
+```
+
+Install from Git only when you want the source checkout. Git installs do not auto-update:
 
 ```sh
 dsh plugin --profile web add github:PyModel/dsh-research-plugins#path:packages/dsh-tavily
-dsh plugin --profile web add github:PyModel/dsh-research-plugins#path:packages/dsh-mcp-firecrawl
-dsh plugin --profile web add github:PyModel/dsh-research-plugins#path:packages/dsh-mcp-context7
 ```
 
----
+After installing, open **Plugins** in the sidebar. Tavily's card is on **@pymodel/dsh-tavily**; select another provider under **Official → Web search and fetch**.
+
+## Updates
+
+- **Tavily auto-updates.** It asks DSH's plugin manager for npm releases 30 seconds after loading, then every six hours, and installs the newest release that declares a bundle and accepts the running DSH version. This only applies to registry installs under the package's own name; linked checkouts, Git installs and aliases are left alone. Updates run through DSH, so HMR applies them live when available and otherwise they take effect on restart. Disable with `autoUpdate: false` on the `web-search-tavily` row (see [Tavily configuration](packages/dsh-tavily/README.md#configuration)).
+- **Native registry updates.** DSH lists **Update available** on the Plugins page for npm-installed bundles when a newer compatible release exists. This covers Firecrawl and Context7 as well. These two are configuration-only bundles, so their update is user-triggered in DSH; no background updater is included.
 
 ## API keys
 
-The MCP bridges use the harness's shipped `@deepseek-ai/dsh-mcp-client`. They read keys from the **launch environment** (a real env var, the project `.env`, or `$DSH_HOME/.env`) — not from `$DSH_HOME/.credentials.yaml`:
+| Plugin | Environment variable | Without a key |
+| --- | --- | --- |
+| `@pymodel/dsh-tavily` — web search | `TAVILY_API_KEY` (or save a key in the Tavily card) | Tavily keyless search |
+| `@pymodel/dsh-tavily` — MCP bridge | `TAVILY_API_KEY` | `tavily_search` and `tavily_extract` |
+| `dsh-mcp-firecrawl` | `FIRECRAWL_API_KEY` | `firecrawl_search`, `firecrawl_scrape`, `firecrawl_parse` |
+| `dsh-mcp-context7` | `CONTEXT7_API_KEY` | Context7 keyless |
 
-| Plugin | Env var | Required | Endpoint |
-|---|---|---|---|
-| `dsh-tavily` (MCP part) | `TAVILY_API_KEY` | no (keyless MCP: search + extract; crawl / map / research need a key) | `https://mcp.tavily.com/mcp/` |
-| `dsh-mcp-firecrawl` | `FIRECRAWL_API_KEY` | no (keyless: search/scrape/parse; full surface with a key) | `https://mcp.firecrawl.dev/v2/mcp` |
-| `dsh-mcp-context7` | `CONTEXT7_API_KEY` | no (keyless works) | `https://mcp.context7.com/mcp` |
+Put MCP keys in the launch environment: a real environment variable, the project `.env`, or `$DSH_HOME/.env`. The MCP bundles attach them as `Authorization: Bearer` headers at load time; they never go into the URL or YAML. Restart DSH after changing `.env`. Keys saved in the Tavily settings card are stored in DSH's credentials plane (`$DSH_HOME/.credentials.yaml`) and are used by the web-search provider, not by the MCP bridge.
 
-Keys are sent as an `Authorization: Bearer` header at load time — never in the URL and never in plain YAML. Without a key the bridges run in each vendor's documented keyless mode (`X-Tavily-Access-Mode: keyless` for Tavily), so every row works out of the box. A key added to `.env` needs a `dsh web` restart.
+## Already have your own MCP row?
 
-
-### Already have your own MCP row?
-
-The bundles insert loader entries `mcp-tavily`, `mcp-firecrawl` and `mcp-context7`. If your profile's `cordis.patch.yml` also inserts one of those ids, DSH refuses to boot (`duplicate loader entry id: mcp-tavily`) and DSH Desktop opens Safe Mode. A second row under another id with the same `serverName` fails too (`serverName "tavily" is already in use`).
-
-Delete your own row, or keep your settings (a proxy or gateway URL, say) by turning it into an override of the plugin's row. An override replaces the whole `config`, so restate every key:
-
-```yaml
-# $DSH_HOME/profiles/web/cordis.patch.yml
-- id: mcp-tavily
-  config:
-    serverName: tavily
-    transport: streamable-http
-    url: http://127.0.0.1:8787/tavily/mcp
-    toolCallTimeoutMs: 600000
-    failOnStartupError: false
-```
-
----
-
-## Repo layout
-
-```text
-packages/
-  dsh-tavily/          # web-search provider + settings card + Tavily MCP row
-  dsh-mcp-firecrawl/   # pure-config Firecrawl MCP bundle
-  dsh-mcp-context7/    # pure-config Context7 MCP bundle
-```
-
-The Firecrawl and Context7 packages are pure-config bundles (`package.json` + `cordis.patch.yml` + icon and `locale/` titles) with no build step. The Tavily package keeps its hand-written `lib/` and browser client; there is no build.
-
-All three declare `engines.dsh: ">=0.1.5-rc.2 <0.3.0-0"`: DSH 0.1.5 (DSH Desktop) through 0.2.x.
+Each MCP bundle inserts one row: `mcp-tavily` (`serverName: tavily`), `mcp-firecrawl` (`firecrawl`), or `mcp-context7` (`context7`). A duplicate id or `serverName` prevents DSH from booting. If you already have your own row, delete it or override the bundle's row, restating its whole config. See [row overrides](packages/dsh-tavily/README.md#mcp-bridge).
 
 ## Development
 
 ```sh
 pnpm install
-pnpm test        # provider, settings card, and every package's manifest + tarball
+pnpm test   # provider, probe, settings card, auto-update logic, manifests and tarballs
 ```
 
-CI runs the suite against the locked DSH 0.2 packages and against 0.1.5-rc.2 (DSH Desktop). Releases publish from the `Publish to npm` workflow when a GitHub release is published, with npm provenance.
-
----
-
-## Contributing
-
-Issues and pull requests are welcome. Please open a discussion on [GitHub](https://github.com/PyModel/dsh-research-plugins) before starting large changes.
-
----
-
-## Author
-
-**[elkaix](https://github.com/elkaix)** · [pymodel](https://github.com/pymodel)
-
----
+The packages are plain ESM/JS with no build step. CI runs the test suite on the locked DSH 0.3 packages. Publishing the GitHub release runs the `Publish to npm` workflow with npm provenance.
 
 ## License
 
-[MIT](LICENSE) © 2026 PyModel LLC
+[MIT](LICENSE) © 2026 PyModel LLC · built by [elkaix](https://github.com/elkaix)

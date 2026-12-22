@@ -2,7 +2,16 @@ import { afterEach, beforeEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { createLaunchEnvironmentSnapshot } from "@deepseek-ai/dsh-launch-environment";
-import { apply, ENABLED_REF, inject } from "../lib/index.js";
+import {
+  AUTO_UPDATE_DELAY_MS,
+  AUTO_UPDATE_INTERVAL_MS,
+  Config,
+  KEY_REF,
+  PACKAGE_NAME,
+  apply,
+  autoUpdateSelf,
+  inject,
+} from "../lib/index.js";
 
 const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 
@@ -10,26 +19,24 @@ const read = (path) => readFile(new URL(path, import.meta.url), "utf8");
 // snapshot so real TAVILY_API_KEY / DEEPSEEK_API_KEY in process.env never leak in.
 // `services` lists what the profile mounts: ctx.inject(deps, fn) runs fn only
 // when every dep is present, as Cordis does for optional children.
-function host({ creds = {}, services = ["settings", "connection"], settings = "0.2", deepseek = true } = {}) {
-  const seen = { providers: [], routes: [], effects: [], settings: [], disposed: 0, deepseekCalls: 0 };
+function host({ creds = {}, services = ["settings", "connection"], pluginManager, config = {} } = {}) {
+  const seen = { providers: [], routes: [], effects: [], settings: [], injected: [], disposed: 0 };
   const launchEnvironment = createLaunchEnvironmentSnapshot([{ source: "process", values: {} }]);
-  const searchProviders = new Map();
-  if (deepseek) {
-    searchProviders.set("deepseek-official", {
-      id: "deepseek-official",
-      search: async () => { seen.deepseekCalls++; return { sources: [{ url: "https://deepseek.example" }], truncated: false }; },
-    });
-  }
   const ctx = {
     fiber: "plugin-fiber",
     get: (name) => {
       if (name === "credentials") return { resolve: async (ref) => ({ value: creds[ref] }) };
       if (name === "launchEnvironment") return launchEnvironment;
+      if (name === "pluginManager") return pluginManager;
       return undefined;
     },
-    web: { searchProviders, registerSearchProvider: (provider) => seen.providers.push(provider) },
+    web: { registerSearchProvider: (provider) => seen.providers.push(provider) },
+    ...(pluginManager ? { pluginManager } : {}),
     effect: (fn, label) => seen.effects.push({ label, result: fn() }),
-    inject: (deps, fn) => { if (deps.every((d) => services.includes(d))) fn(ctx); },
+    inject: (deps, fn) => {
+      seen.injected.push(deps);
+      if (deps.every((name) => services.includes(name) || (name === "pluginManager" && pluginManager))) fn(ctx);
+    },
   };
   if (services.includes("connection")) {
     ctx.connection = {
@@ -42,12 +49,9 @@ function host({ creds = {}, services = ["settings", "connection"], settings = "0
     };
   }
   if (services.includes("settings")) {
-    // 0.1.5 has register(ns, schema); 0.1.7+ has configure(policy, fiber).
-    ctx.settings = settings === "0.1.5"
-      ? { register: (...args) => seen.settings.push(["register", ...args]) }
-      : { configure: (...args) => { seen.settings.push(["configure", ...args]); return () => {}; } };
+    ctx.settings = { configure: (...args) => { seen.settings.push(["configure", ...args]); return () => {}; } };
   }
-  apply(ctx, {});
+  apply(ctx, config);
   return seen;
 }
 
@@ -75,17 +79,27 @@ describe("apply()", () => {
     const seen = host({ services: [] });
     assert.equal(seen.providers.length, 1);
     assert.equal(seen.providers[0].id, "tavily");
+    assert.equal(seen.providers[0].title, "Tavily");
+    assert.ok(seen.providers[0].description.en);
+    assert.ok(seen.providers[0].description.zh);
     assert.equal(seen.routes.length, 0);
   });
 
-  it("registers the Config namespace on DSH 0.1.5", () => {
-    const seen = host({ settings: "0.1.5" });
-    assert.deepEqual(seen.settings[0].slice(0, 2), ["register", "web-search-tavily"]);
-  });
-
-  it("tells DSH 0.1.7+ settings that the plugin ships its own page", () => {
+  it("tells DSH settings that the plugin ships its own page", () => {
     const seen = host();
     assert.deepEqual(seen.settings[0], ["configure", { auto: false }, "plugin-fiber"]);
+    assert.match(seen.effects.find((effect) => effect.label === "tavily settings page").result.constructor.name, /^Function$/);
+  });
+
+  it("enables automatic updates by default", () => {
+    assert.equal(Config({}).autoUpdate, true);
+    const seen = host();
+    assert.ok(seen.injected.some((deps) => deps.includes("pluginManager")));
+  });
+
+  it("does not ask for the plugin manager when automatic updates are disabled", () => {
+    const seen = host({ config: { autoUpdate: false } });
+    assert.ok(!seen.injected.some((deps) => deps.includes("pluginManager")));
   });
 
   it("registers the probe on the authenticated /api channel, released on reload", () => {
@@ -101,8 +115,8 @@ describe("apply()", () => {
 });
 
 describe("search provider", () => {
-  it("searches Tavily keyless when enabled without a key", async () => {
-    const [provider] = host({ creds: { [ENABLED_REF]: "true" } }).providers;
+  it("searches Tavily keyless without a key", async () => {
+    const [provider] = host().providers;
     const { sources } = await provider.search({ query: "q" });
     const [call] = tavilyCalls();
     assert.equal(call.url, "https://api.tavily.com/search");
@@ -112,45 +126,24 @@ describe("search provider", () => {
   });
 
   it("sends the saved key as a Bearer token", async () => {
-    const [provider] = host({ creds: { [ENABLED_REF]: "true", TAVILY_API_KEY: "tvly-test" } }).providers;
+    const [provider] = host({ creds: { [KEY_REF]: "tvly-test" } }).providers;
     await provider.search({ query: "q" });
     const [call] = tavilyCalls();
     assert.equal(call.headers.authorization, "Bearer tvly-test");
     assert.equal(call.headers["x-tavily-access-mode"], undefined);
   });
 
-  for (const [label, creds] of [["unset", {}], ['"false"', { [ENABLED_REF]: "false" }]]) {
-    it(`delegates to the registered official DeepSeek provider when the toggle is ${label}`, async () => {
-      const seen = host({ creds });
-      const { sources } = await seen.providers[0].search({ query: "q" });
-      assert.equal(seen.deepseekCalls, 1);
-      assert.deepEqual(sources.map((s) => s.url), ["https://deepseek.example"]);
-      assert.equal(tavilyCalls().length, 0);
-    });
-  }
-
-  it("names the missing official provider instead of failing obscurely", async () => {
-    const [provider] = host({ deepseek: false }).providers;
-    await assert.rejects(provider.search({ query: "q" }), { code: "WEB_PROVIDER_CONFIGURED_MISSING" });
-  });
-
   it("refuses a plain-http baseURL that is not loopback", async () => {
-    const seen = { providers: [] };
-    const ctx = {
-      get: (name) => (name === "credentials" ? { resolve: async (ref) => ({ value: { [ENABLED_REF]: "true" }[ref] }) } : undefined),
-      web: { searchProviders: new Map(), registerSearchProvider: (p) => seen.providers.push(p) },
-      inject: () => {},
-    };
-    apply(ctx, { baseURL: "http://evil.example" });
-    await assert.rejects(seen.providers[0].search({ query: "q" }), /must use https/);
-    apply(ctx, { baseURL: "http://127.0.0.1:8787/tavily" });
-    await seen.providers[1].search({ query: "q" });
+    const refused = host({ config: { baseURL: "http://evil.example" } });
+    await assert.rejects(refused.providers[0].search({ query: "q" }), /must use https/);
+    const local = host({ config: { baseURL: "http://127.0.0.1:8787/tavily" } });
+    await local.providers[0].search({ query: "q" });
     assert.equal(fetches[0].url, "http://127.0.0.1:8787/tavily/search");
   });
 });
 
 describe("Tavily request and response mapping", () => {
-  const enabled = () => host({ creds: { [ENABLED_REF]: "true" } }).providers[0];
+  const enabled = () => host().providers[0];
 
   it("converts RFC 822 published dates to the ISO 8601 the web seam expects", async () => {
     reply = () => json(200, { results: [{ url: "https://a.example", published_date: "Tue, 11 Mar 2025 17:00:00 GMT" }, { url: "https://b.example", published_date: "not a date" }] });
@@ -166,16 +159,8 @@ describe("Tavily request and response mapping", () => {
   });
 
   it("omits chunks_per_source for ultra-fast, which rejects it", async () => {
-    const seen = { providers: [] };
-    const ctx = {
-      get: (name) => (name === "credentials" ? { resolve: async (ref) => ({ value: { [ENABLED_REF]: "true" }[ref] }) } : undefined),
-      web: { searchProviders: new Map(), registerSearchProvider: (p) => seen.providers.push(p) },
-      inject: () => {},
-    };
-    apply(ctx, { searchDepth: "ultra-fast" });
-    apply(ctx, { searchDepth: "bogus" });
-    await seen.providers[0].search({ query: "q" });
-    await seen.providers[1].search({ query: "q" });
+    await host({ config: { searchDepth: "ultra-fast" } }).providers[0].search({ query: "q" });
+    await host({ config: { searchDepth: "bogus" } }).providers[0].search({ query: "q" });
     assert.equal(fetches[0].body.search_depth, "ultra-fast");
     assert.equal("chunks_per_source" in fetches[0].body, false);
     assert.deepEqual([fetches[1].body.search_depth, fetches[1].body.chunks_per_source], ["basic", 3]);
@@ -225,15 +210,8 @@ describe("probe classification", () => {
     globalThis.fetch = (_url, init) => new Promise((_resolve, reject) => {
       init.signal.addEventListener("abort", () => reject(init.signal.reason), { once: true });
     });
-    const seen = { routes: [] };
-    const ctx = {
-      get: () => undefined,
-      web: { searchProviders: new Map(), registerSearchProvider: () => {} },
-      effect: (fn) => fn(),
-      inject: (deps, fn) => { if (deps.includes("connection")) fn({ ...ctx, connection: { fetch: { register: (r) => seen.routes.push(r) } } }); },
-    };
-    apply(ctx, { searchTimeoutMs: 5 });
-    const response = await seen.routes[0].fetch(new Request("http://127.0.0.1/api/tavily-probe", { method: "POST", body: "{}" }));
+    const [route] = host({ config: { searchTimeoutMs: 5 } }).routes;
+    const response = await route.fetch(new Request("http://127.0.0.1/api/tavily-probe", { method: "POST", body: "{}" }));
     assert.deepEqual(await response.json(), { ok: false, code: "timeout" });
   });
 });
@@ -271,20 +249,88 @@ describe("probe route", () => {
 });
 
 describe("host compatibility", () => {
-  it("never loads the removed @deepseek-ai/dsh-client-runtime", async () => {
-    // Its presence blanked the settings card and tripped DSH Desktop's Safe Mode scan.
-    assert.doesNotMatch(await read("../lib/client.js"), /dsh-client-runtime/);
-    assert.doesNotMatch(await read("../package.json"), /dsh-client-runtime/);
+  it("targets DSH 0.3 without removed client packages", async () => {
+    const pkg = JSON.parse(await read("../package.json"));
+    assert.equal(pkg.engines.dsh, ">=0.3.0-rc.4 <0.4.0-0");
+    assert.ok(!/dsh-client-(runtime|connection|store)/.test(JSON.stringify(pkg.dsh.client.inject)));
+    assert.ok(pkg.dsh.client.inject.includes("@deepseek-ai/dsh-client-ui-plugin-manager"));
   });
 
-  it("renders the settings card in both the 0.1.5 and 0.1.7+ slots", async () => {
+  it("renders the settings card only in the current bundle-config slot", async () => {
     const client = await read("../lib/client.js");
-    assert.match(client, /"settings\.plugin\.item"/);
+    assert.doesNotMatch(client, /settings\.plugin\.item|dsh-client-runtime/);
     assert.match(client, /"plugins\.bundle\.config"/);
   });
 
   it("keeps dsh-base's fetchProvider in the web override", async () => {
     // An id override replaces `config` wholesale; dropping fetchProvider breaks web fetch.
     assert.match(await read("../cordis.patch.yml"), /- id: web\n\s+config:\n(?:\s+.*\n)*?\s+fetchProvider: http/);
+  });
+});
+
+describe("automatic updates", () => {
+  const listing = (versions) => ({ status: "listed", installed: "0.5.0", registry: "https://registry.npmjs.org", attempts: [], versions, omitted: 0 });
+  const version = (value, extra = {}) => ({ version: value, tags: [], prerelease: false, bundle: true, ...extra });
+
+  it("installs the newest bundle that accepts the running DSH", async () => {
+    const calls = [];
+    const manager = {
+      async listVersions(name) {
+        calls.push(["list", name]);
+        return listing([
+          version("0.8.0", { incompatible: { reason: "needs newer DSH" } }),
+          version("0.7.0", { deprecated: "broken release" }),
+          version("0.6.0", { bundle: false }),
+          version("0.5.2", { tags: ["latest"] }),
+          version("0.5.1"),
+        ]);
+      },
+      async updateBundle(name, target) {
+        calls.push(["update", name, target]);
+        return { from: "0.5.0", to: target, step: "install", result: { application: "applied" } };
+      },
+    };
+    assert.deepEqual(await autoUpdateSelf(manager), {
+      status: "updated", installed: "0.5.0", version: "0.5.2", application: "applied", step: "install", updated: true,
+    });
+    assert.deepEqual(calls, [["list", PACKAGE_NAME], ["update", PACKAGE_NAME, "0.5.2"]]);
+    assert.equal(AUTO_UPDATE_DELAY_MS, 30_000);
+    assert.equal(AUTO_UPDATE_INTERVAL_MS, 6 * 60 * 60 * 1000);
+  });
+
+  it("leaves linked, Git and aliased installs untouched", async () => {
+    let updates = 0;
+    const manager = {
+      async listVersions() { return { status: "refused", problem: "not-updatable", reason: "linked", attempts: [] }; },
+      async updateBundle() { updates++; },
+    };
+    assert.deepEqual(await autoUpdateSelf(manager), { status: "skipped", reason: "not-updatable" });
+    assert.equal(updates, 0);
+  });
+
+  it("does nothing when there is no installable newer version", async () => {
+    let updates = 0;
+    const manager = {
+      async listVersions() { return listing([version("0.6.0", { incompatible: {} }), version("0.5.1", { deprecated: "old" })]); },
+      async updateBundle() { updates++; },
+    };
+    assert.deepEqual(await autoUpdateSelf(manager), { status: "current", installed: "0.5.0" });
+    assert.equal(updates, 0);
+  });
+
+  it("reports failed installs and caught errors without throwing", async () => {
+    const failedManager = {
+      async listVersions() { return listing([version("0.5.2")]); },
+      async updateBundle() { return { step: "install", result: { application: "failed" } }; },
+    };
+    const failed = await autoUpdateSelf(failedManager);
+    assert.equal(failed.status, "failed");
+    assert.equal(failed.application, "failed");
+    const offline = await autoUpdateSelf({
+      async listVersions() { throw new Error("offline"); },
+      async updateBundle() {},
+    });
+    assert.deepEqual(offline, { status: "failed", error: "offline" });
+    assert.deepEqual(await autoUpdateSelf(undefined), { status: "unavailable" });
   });
 });

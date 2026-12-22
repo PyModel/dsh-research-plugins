@@ -1,128 +1,150 @@
 # @pymodel/dsh-tavily
 
-[![awesome · DSH plugin](https://awesome-dsh-plugin.com/badge.svg)](https://awesome-dsh-plugin.com) [![Recommend dshfind](https://img.shields.io/badge/Recommend-dshfind-ffd700?labelColor=555555)](https://dshfind.com/plugins/pymodel/dsh-tavily?ref=badge)
+Tavily web search and a Tavily MCP bridge for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness) (DSH).
 
-Tavily for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness): adds the Tavily Search API as a web search provider, plus a Tavily MCP bridge — keyless `search` / `extract`; `crawl` / `map` / `research` with an API key. Works on DSH 0.1.5 (DSH Desktop) through 0.2.x, in the web profile and in headless / acp / sdk profiles.
+- **Web search provider** `tavily`: keyless search, or save a [Tavily API key](https://app.tavily.com/) for account quota. Set it up from a focused card on the plugin's DSH page. Choose a different provider in DSH's native **Plugins → Official → Web search and fetch** page.
+- **Tavily MCP bridge**: `mcp__tavily__tavily_search` and `tavily_extract` work keyless; `tavily_crawl`, `tavily_map`, and `tavily_research` unlock with `TAVILY_API_KEY`.
+- **Automatic updates**: registry installs check for newer DSH-compatible releases and install them through DSH's plugin manager.
+- **DSH 0.3 native**: provider metadata (`title` and localized `description`), current locale registration, and the current plugin settings slot. No legacy shims.
+
+Requires **DSH `>=0.3.0-rc.4 <0.4.0-0`**, tested with DSH 0.3.0-rc.4.
 
 ## Install
-
-npm (stable, official recommendation):
 
 ```sh
 dsh plugin --profile web add @pymodel/dsh-tavily
 dsh web
 ```
 
-Or follow GitHub (latest commit on the repo):
+DSH Desktop:
 
 ```sh
-dsh plugin --profile web add github:pymodel/dsh-research-plugins#path:packages/dsh-tavily
+dsh plugin --profile desktop add @pymodel/dsh-tavily
 ```
 
-Settings → Plugins → **Tavily web search** (DSH 0.1.5 / DSH Desktop), or Plugins → **@pymodel/dsh-tavily** (DSH 0.1.7+): turn the toggle on. The key is optional; leave it blank for keyless search. **Test connection** at the bottom-left checks that search works now (including keyless).
+Open **Plugins → @pymodel/dsh-tavily**. Expand the card to save or clear a key and use **Test connection**. The key is optional; leave it blank for keyless search.
 
-Pin a commit:
+Or install from Git for a read-only development copy (no automatic updates):
 
 ```sh
-dsh plugin --profile web add github:pymodel/dsh-research-plugins#path:packages/dsh-tavily#<commit>
+dsh plugin --profile web add github:PyModel/dsh-research-plugins#path:packages/dsh-tavily
 ```
 
-Remove:
+Remove with `dsh plugin --profile web remove @pymodel/dsh-tavily`.
 
-```sh
-dsh plugin --profile web remove dsh-tavily
+## Web search
+
+The bundle patch composes `web.searchProvider: tavily` and keeps DSH's `web.fetchProvider: http`. The registered provider advertises itself as **Tavily** in DSH's native provider menus, with English and Chinese descriptions.
+
+| Saved `TAVILY_API_KEY` | Behavior |
+| --- | --- |
+| absent | Tavily keyless (`X-Tavily-Access-Mode: keyless`) |
+| present | Tavily with `Authorization: Bearer <key>` and account quota |
+
+To use a different search provider, select it in **Plugins → Official → Web search and fetch**. This replaces the old in-card on/off switch with DSH's normal provider management. Result count follows the `web_search` tool's `maxResults` and is capped at Tavily's maximum of 20.
+
+The card supports show/hide for a typed key, clearing a saved key, unsaved-change tracking, and a relative probe (`POST api/tavily-probe`) on DSH's shared `/api` connection. **Test connection** runs one real Tavily search (`max_results: 1`); it uses one credit when a saved or draft key is present. It reports invalid keys, rate or plan limits, timeouts, network failures, and Tavily's own error text.
+
+## Configuration
+
+Optional config on the `web-search-tavily` row in `cordis.patch.yml`:
+
+```yaml
+- id: web-search-tavily
+  config:
+    searchDepth: basic
+    autoParameters: false
+    searchTimeoutMs: 30000
+    autoUpdate: true
 ```
 
-> `dsh.bundle` · prebuilt `lib/` · git install does not need `allowBuilds`
+| Field | Default | Meaning |
+| --- | --- | --- |
+| `searchDepth` | `basic` | `basic`, `fast`, `ultra-fast` (1 credit), or `advanced` (2 credits); unknown values fall back to `basic` |
+| `autoParameters` | `false` | Let Tavily tune topic and time range per query |
+| `searchTimeoutMs` | `30000` | Per-search deadline in milliseconds |
+| `baseURL` | `https://api.tavily.com` | HTTPS, or plain HTTP only for `localhost` / `127.0.0.1` gateways |
+| `autoUpdate` | `true` | Install newer DSH-compatible registry releases automatically |
 
-## Features
+## Automatic updates
 
-- Settings toggle: off = official DeepSeek, on = Tavily — no uninstall to switch back
-- No key uses Tavily keyless; a key uses `Authorization: Bearer`
-- Bottom-left connection test: one real Tavily search (`max_results: 1`); keyless if no key, account quota if a key is saved (1 credit). Served on DSH's authenticated `/api` channel, so other websites cannot call it
-- Clear failure reasons: invalid key, rate or plan limit (HTTP 429 / 432 / 433), timeout, network, plus Tavily's own error text
-- Timeout, abort, https-only endpoint (plain http allowed to a localhost gateway), drops results without a url; publication dates normalized to ISO 8601
-- Settings card design refresh: collapsed-header mode badge (Official DeepSeek / Tavily keyless / Tavily API key) with a status dot, so the active provider is visible at a glance
-- Accessible async feedback: polite live-region announcements for connection-test and save outcomes, inline button spinners, connected-success tint — all honoring `prefers-reduced-motion`
-- Show/hide reveal for the API key input (with autocomplete and spellcheck off)
-- Opt-in Tavily Search parameters via plugin config (see [Configuration](#configuration))
-- Key and toggle live on the credentials plane, not the settings file
-- Tavily MCP bridge: `mcp__tavily__tavily_search` / `tavily_extract` work keyless; `tavily_crawl` / `tavily_map` / `tavily_research` unlock with `TAVILY_API_KEY`
+Thirty seconds after loading, and then every six hours, the Host plugin calls DSH's `pluginManager.listVersions()` for `@pymodel/dsh-tavily`. It chooses the newest release that has a bundle patch, is not deprecated, and declares an `engines.dsh` range compatible with the running DSH. It installs that exact version with `pluginManager.updateBundle()`.
 
-## Behavior
+Constraints and behavior:
 
-### Web search
+- Works only when the plugin is installed from an npm registry under its own name. Linked checkouts, GitHub installs, tarballs, and npm aliases are skipped.
+- Network failures or a failed install leave the current plugin running and are retried at the next interval. Updates never block provider startup.
+- With HMR available, DSH swaps the plugin in place. Without HMR, the new files are written and DSH applies them on the next restart.
+- DSH's own **Plugins** page still shows **Update available** when a compatible release is newer than the installed copy. Automatic updates continue from 0.5.0 onward; upgrading to 0.5.0 from an older version is done once through the Plugins page or CLI.
+- Set `autoUpdate: false` to disable the background check entirely.
 
-| Toggle        | Key   | `web_search`         |
-| ------------- | ----- | -------------------- |
-| Off (default) | —     | official DeepSeek (the host's own provider, with your DeepSeek settings and account sign-in) |
-| On            | empty | Tavily keyless       |
-| On            | set   | Tavily account quota |
+## MCP bridge
 
-Provider id: `tavily`.
+The bundle inserts an MCP row at `mcp-tavily` using `@deepseek-ai/dsh-mcp-client` with `serverName: tavily` and endpoint `https://mcp.tavily.com/mcp/`. The call timeout is ten minutes so `tavily_research` can finish; startup failures never block DSH.
 
-### MCP tools
-
-The bundled MCP row registers Tavily's hosted MCP server under the `tavily` namespace and works out of the box:
-
-- Keyless (default): the required `X-Tavily-Access-Mode: keyless` header selects free rate-limited access to `tavily_search` and `tavily_extract`.
-- Keyed: set `TAVILY_API_KEY` to unlock `tavily_crawl` / `tavily_map` / `tavily_research` and use your account quota. Tool calls may run up to 10 minutes so research reports finish:
+The row reads `TAVILY_API_KEY` from the launch environment and injects it as a Bearer header. With no key it sends `X-Tavily-Access-Mode: keyless`. Put the key in a real environment variable, the project `.env`, or `$DSH_HOME/.env`:
 
 ```sh
 export TAVILY_API_KEY=tvly-...
 ```
 
-or in a project `.env` / `$DSH_HOME/.env`:
+Restart DSH after changing `.env`. **A key saved in the settings card is used by web search, not by the MCP bridge**, because MCP rows resolve from the launch environment. Do not commit real keys.
 
+If your profile already has a Tavily MCP row with id `mcp-tavily` or `serverName: tavily`, DSH refuses to boot with both. Remove one, or override this row and restate the whole config:
+
+```yaml
+- id: mcp-tavily
+  config:
+    serverName: tavily
+    transport: streamable-http
+    url: http://127.0.0.1:8787/tavily/mcp
+    toolCallTimeoutMs: 600000
+    failOnStartupError: false
 ```
-TAVILY_API_KEY=tvly-...
-```
-
-The key goes into the `Authorization: Bearer` header at load time — never into the endpoint URL and never into YAML. A key added to `.env` needs a `dsh web` restart.
-
-If your profile's `cordis.patch.yml` already inserts its own Tavily MCP row (id `mcp-tavily` or `serverName` `tavily`), DSH will not boot with both: delete that row, or turn it into an override of `mcp-tavily` (see [Already have your own MCP row?](https://github.com/PyModel/dsh-research-plugins#already-have-your-own-mcp-row)).
 
 ## Credentials
 
-| Ref                     | Meaning                                             |
-| ----------------------- | --------------------------------------------------- |
-| `TAVILY_API_KEY`        | Optional (search). Present = account quota; absent = keyless |
-| `TAVILY_SEARCH_ENABLED` | `true` = on (the card writes `true`; `1` / `yes` / `on` also count); unset or any other value = off |
+| Ref | Use |
+| --- | --- |
+| `TAVILY_API_KEY` | Optional web-search key. Saved through the card in DSH's credentials plane; the Host provider resolves it from `credentials`, falling back to the launch environment |
+| `TAVILY_SEARCH_ENABLED` | Retired in 0.5.0 and no longer read. An existing value is harmless and can be deleted |
 
-The search key and toggle are stored on the credentials plane (`$DSH_HOME/.credentials.yaml`). Whether an environment variable of the same name overrides the stored value depends on the DSH version (0.2.0: the environment wins and the card shows the field read-only; 0.2.1+: the stored value wins). The MCP bridge reads `TAVILY_API_KEY` from the launch environment only, because MCP rows resolve before credentials are materialized, so a key saved in the card does not reach the MCP tools. Do not commit real keys.
+The card never writes keys into the settings file. The probe is mounted on DSH's authenticated connection, so other sites cannot use it to spend credits.
 
-## Configuration
+## Development
 
-Optional plugin config (`cordis.patch.yml` row `web-search-tavily`):
+```sh
+pnpm install
+pnpm test
+```
 
-| Field | Default | Meaning |
-| --- | --- | --- |
-| `searchDepth` | `basic` | `basic`, `fast`, `ultra-fast` (1 credit) or `advanced` (2 credits). Unknown values fall back to `basic` |
-| `autoParameters` | `false` | Let Tavily tune topic and time range per query; the depth above still applies |
-| `searchTimeoutMs` | `30000` | Per-search deadline |
-| `baseURL` | `https://api.tavily.com` | Must be https; plain http only to `localhost` / `127.0.0.1` (a local gateway) |
+The package is plain ESM and hand-written client JavaScript; there is no build step. Tests cover request/response mapping, cancellation and errors, key resolution, the probe route, key save/clear races, bilingual dictionaries, native slot registration, auto-update version selection, and packed tarball contents.
 
-The number of results follows the `web_search` tool's own `maxResults` (capped at Tavily's 20).
+## Changelog
 
-## Updates
+### 0.5.0
 
-- **0.4.0**
-  - **Security:** the Test connection endpoint moved to DSH's authenticated `/api` channel, so other websites can no longer spend your Tavily credits through it.
-  - **Fallback:** turning Tavily off now uses the host's registered official DeepSeek provider, so DeepSeek account sign-in, your DeepSeek search settings and session logging work as in stock DSH.
-  - **Profiles:** the provider now loads in headless / acp / sdk profiles; only `web` is required.
-  - **Errors:** Tavily's error messages (`{ detail: { error } }`) are shown, and rate and plan limits are reported as such.
-  - **Search:** publication dates are requested and normalized to ISO 8601, `ultra-fast` depth is supported, and result counts are capped at 20.
-  - **Settings card:** a background refresh no longer discards an unsaved key; load failures are shown; the switch and key field have accessible labels; zh / en titles and an icon are included for the Plugins page and markets.
-  - **Removed config:** `apiKey`, `apiKeyEnv`, `allowCustomBaseURL` and `maxResults` are gone. The key is always the `TAVILY_API_KEY` credential.
-  - **MCP:** the tool timeout is raised to 10 minutes for `tavily_research`.
-  - **Packaging:** `engines.dsh` is declared, the tarball ships a LICENSE, and releases are published with npm provenance.
-- **0.3.1** Works on DSH 0.1.5 (DSH Desktop) and 0.1.7: the search provider no longer fails to start on 0.1.7 (`settings.register` is gone there); the settings card loads its store from `@deepseek-ai/dsh-client-store` (the removed `dsh-client-runtime` left it blank and raised a DSH Desktop Safe Mode warning), writes through `remote.credentials` so Save works, refreshes on `credentials/reference-updated`, and also renders on 0.1.7's plugin page; peer ranges set to `>=0.1.5-rc.2 <0.3.0-0` so DSH 0.2's installer accepts it (tested on 0.1.5-rc.2, 0.1.7-rc.2 and 0.2.0-rc.1); the probe route is released on plugin reload; the `web` override keeps dsh-base's `fetchProvider: http`; README documents the duplicate `mcp-tavily` row conflict.
-- **0.3.0** Settings-card design refresh informed by current UI/a11y guidance (ARIA live regions for async status, `prefers-reduced-motion` support): header mode badge with status dot, spinner states on Test/Save, saved confirmation announcement, show/hide key toggle. Server provider adopts the latest Tavily Search API surface behind opt-in config: `searchDepth` including the new `fast` tier, and `auto_parameters`.
-- **0.2.0** MCP bridge: keyless mode via `X-Tavily-Access-Mode: keyless` (row always on); keyed auth moved from URL query parameter to `Authorization: Bearer` header. Search provider: caller cancellation preserved on runtimes without `AbortSignal.any`.
-- **0.1.0** First release as `@pymodel/dsh-tavily`. Web search provider with settings toggle (off = official DeepSeek, on = Tavily) plus a Tavily MCP bridge (extract / crawl / map). English-only localisation.
+- **DSH 0.3:** targets `>=0.3.0-rc.4 <0.4.0-0`; updates peers and dev dependencies; uses the current `plugins.bundle.config` slot and current client locale and plugin-manager package dependencies. Removed the 0.1.5 settings registration and private `web.searchProviders` access.
+- **Automatic updates:** adds the DSH plugin-manager updater for future compatible registry releases (`autoUpdate`, default `true`).
+- **Cleaner card:** the card is now focused on the API key, with saved/keyless/keyless-clear states, a compact mode badge, native error colors, keyboard focus states, reduced-motion support, and complete English and Chinese strings. Clearing a key is a reversible draft until saved; edits made during an in-flight save are preserved.
+- **Simpler provider:** pure Tavily provider with `title` and localized `description`. Removed `TAVILY_SEARCH_ENABLED` and the in-card on/off switch; use DSH's native **Web search and fetch** provider selector instead.
 
----
+### 0.4.0
 
-## Author
+- Moved the probe to DSH's authenticated `/api` connection.
+- Registered only `web` as a required Host service, so headless / ACP / SDK profiles can load the provider.
+- Added Tavily error messages, rate-limit classification, ISO publication dates, `ultra-fast` support, result cap at 20, load-failure reporting, and Chinese titles.
+- Added the ten-minute MCP tool timeout for `tavily_research`, `engines.dsh`, tarball LICENSE, and npm provenance.
 
-**[elkaix](https://github.com/elkaix)** · [pymodel](https://github.com/pymodel)
+### 0.3.x
+
+- Restored DSH settings card loading and credentials writes on DSH 0.1.5–0.2.x.
+- Added keyless Tavily search and MCP mode, configuration for `searchDepth` and `autoParameters`, and caller-abort preservation.
+
+### 0.1–0.2
+
+- First release as `@pymodel/dsh-tavily`, with a Tavily web-search provider and MCP bridge.
+
+## License
+
+[MIT](LICENSE) © 2026 PyModel LLC · built by [elkaix](https://github.com/elkaix)

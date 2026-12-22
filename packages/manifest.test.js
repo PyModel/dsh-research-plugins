@@ -13,7 +13,7 @@ for (const dir of packages) {
 
   describe(pkg.name, () => {
     it("declares the supported DSH range in engines.dsh", () => {
-      assert.equal(pkg.engines?.dsh, ">=0.1.5-rc.2 <0.3.0-0");
+      assert.equal(pkg.engines?.dsh, ">=0.3.0-rc.4 <0.4.0-0");
       for (const [dep, range] of Object.entries(pkg.peerDependencies ?? {})) {
         if (dep.startsWith("@deepseek-ai/dsh")) assert.equal(range, pkg.engines.dsh, dep);
       }
@@ -29,7 +29,8 @@ for (const dir of packages) {
     });
 
     it("packs the patch, icon, locales, README and LICENSE", () => {
-      const [{ files }] = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: at(""), encoding: "utf8" }));
+      const report = JSON.parse(execFileSync("npm", ["pack", "--dry-run", "--json", "--ignore-scripts"], { cwd: at(""), encoding: "utf8" }));
+      const { files } = Array.isArray(report) ? report[0] : Object.values(report)[0];
       const paths = files.map((f) => f.path);
       for (const f of ["cordis.patch.yml", "icon.svg", "locale/en.json", "locale/zh.json", "README.md", "LICENSE", "package.json"]) {
         assert.ok(paths.includes(f), `${f} missing from tarball`);

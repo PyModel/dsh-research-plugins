@@ -1,6 +1,6 @@
 {
   "name": "dsh-mcp-context7",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "type": "module",
   "description": "Context7 MCP for DeepSeek Harness: up-to-date library documentation and code examples",
   "icon": "./icon.svg",
@@ -39,7 +39,7 @@
     "documentation"
   ],
   "engines": {
-    "dsh": ">=0.1.5-rc.2 <0.3.0-0"
+    "dsh": ">=0.3.0-rc.4 <0.4.0-0"
   },
   "dsh": {
     "manifestVersion": 1,

@@ -2,6 +2,8 @@
 
 [Firecrawl](https://www.firecrawl.dev/) MCP for [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness). Connects the official hosted Firecrawl MCP server through the harness's `@deepseek-ai/dsh-mcp-client` bridge and exposes its tools as `mcp__firecrawl__*`. Works keyless out of the box (`search`, `scrape`, `parse` within daily limits); a Firecrawl API key unlocks the full tool surface — scrape, crawl, map, and more.
 
+Requires **DSH `>=0.3.0-rc.4 <0.4.0-0`** (tested with DSH 0.3.0-rc.4).
+
 ## Install
 
 ```sh
@@ -9,11 +11,19 @@ dsh plugin --profile web add dsh-mcp-firecrawl
 dsh web
 ```
 
+DSH Desktop uses `--profile desktop`:
+
+```sh
+dsh plugin --profile desktop add dsh-mcp-firecrawl
+```
+
 Or follow GitHub (latest commit):
 
 ```sh
 dsh plugin --profile web add github:pymodel/dsh-research-plugins#path:packages/dsh-mcp-firecrawl
 ```
+
+For updates, install from npm. DSH's **Plugins** page shows **Update available** when a newer compatible release is published and downloads it from the Plugins page. Git installs stay pinned to the checkout and are not auto-updated.
 
 ## API key (optional)
 
@@ -44,3 +54,7 @@ dsh plugin --profile web remove dsh-mcp-firecrawl
 ```
 
 Do not commit real keys. If your profile's `cordis.patch.yml` already inserts its own Firecrawl MCP row (id `mcp-firecrawl` or `serverName` `firecrawl`), DSH will not boot with both: delete that row, or turn it into an override of `mcp-firecrawl` (see [Already have your own MCP row?](https://github.com/PyModel/dsh-research-plugins#already-have-your-own-mcp-row)).
+
+## License
+
+[MIT](LICENSE) © 2026 PyModel LLC · built by [elkaix](https://github.com/elkaix)

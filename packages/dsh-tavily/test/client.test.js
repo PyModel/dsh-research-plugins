@@ -99,14 +99,12 @@ describe("settings card controller", () => {
     assert.equal(state(card).dirty, true);
   });
 
-  it("saves the key even though the toggle write refreshes the card mid-save", async () => {
+  it("saves the key even though the write refreshes the card mid-save", async () => {
     const card = mountCard(plane);
     await settle();
-    card.setEnabled(true);
     card.setKey("tvly-new");
     await card.save();
     await settle();
-    assert.equal(plane.values.TAVILY_SEARCH_ENABLED, "true");
     assert.equal(plane.values.TAVILY_API_KEY, "tvly-new");
     assert.equal(state(card).dirty, false);
     assert.equal(state(card).keyConfigured, true);
@@ -115,7 +113,7 @@ describe("settings card controller", () => {
   it("keeps a key typed while a save is still pending", async () => {
     const card = mountCard(plane);
     await settle();
-    card.setEnabled(true);
+    card.setKey("tvly-initial");
     const realSet = plane.set;
     plane.set = async (ref, value) => {
       card.setKey("tvly-typed-during-save");
@@ -127,11 +125,57 @@ describe("settings card controller", () => {
     assert.equal(state(card).dirty, true);
   });
 
-  it("reports a failed load instead of showing Tavily as off", async () => {
-    plane = credentialsPlane({ TAVILY_SEARCH_ENABLED: "true" });
+  it("reports a failed credential load instead of showing a saved key as missing", async () => {
+    plane = credentialsPlane({ TAVILY_API_KEY: "tvly-saved" });
     plane.describeFails = true;
     const card = mountCard(plane);
     await settle();
     assert.equal(state(card).loadFailed, true);
+    assert.equal(state(card).keyWritable, false);
+  });
+
+  it("clears a saved key and returns to keyless", async () => {
+    plane = credentialsPlane({ TAVILY_API_KEY: "tvly-saved" });
+    const card = mountCard(plane);
+    await settle();
+    assert.equal(state(card).keyConfigured, true);
+    card.stageClearKey();
+    assert.equal(state(card).clearKey, true);
+    assert.equal(state(card).dirty, true);
+    await card.save();
+    await settle();
+    assert.equal("TAVILY_API_KEY" in plane.values, false);
+    assert.deepEqual(plane.writes, [["unset", "TAVILY_API_KEY"]]);
+    assert.equal(state(card).keyConfigured, false);
+    assert.equal(state(card).clearKey, false);
+    assert.equal(state(card).dirty, false);
+  });
+
+  it("typing a replacement cancels a staged clear", async () => {
+    plane = credentialsPlane({ TAVILY_API_KEY: "tvly-saved" });
+    const card = mountCard(plane);
+    await settle();
+    card.stageClearKey();
+    card.setKey("tvly-new");
+    assert.equal(state(card).clearKey, false);
+    assert.equal(state(card).draftKey, "tvly-new");
+  });
+
+  it("registers en and zh dictionaries and only the current bundle slot", async () => {
+    const { apply } = loadClient();
+    const dictionaries = {};
+    const slots = [];
+    const ctx = {
+      effect: (fn) => fn(),
+      locale: { register: (ns, values) => { dictionaries[ns] = values; } },
+      remote: { credentials: plane, $on: () => () => {} },
+      slots: {
+        inject: (_name, fn) => fn(),
+        register: (entry) => { slots.push(entry); return () => {}; },
+      },
+    };
+    apply(ctx);
+    assert.deepEqual(Object.keys(dictionaries["web-search-tavily"]).sort(), ["en", "zh"]);
+    assert.deepEqual(slots.map((slot) => [slot.name, slot.key]), [["plugins.bundle.config", "@pymodel/dsh-tavily"]]);
   });
 });

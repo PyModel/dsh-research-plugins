@@ -5,16 +5,17 @@ import { WebError } from "@deepseek-ai/dsh-web";
 
 /** Registry id. Must not collide with deepseek-official / exa. */
 export const TAVILY_PROVIDER_ID = "tavily";
-/** dsh-base registers the official provider under this id on every supported host. */
-const DEEPSEEK_PROVIDER_ID = "deepseek-official";
+/** Registry package updated in place when a newer DSH-compatible release is published. */
+export const PACKAGE_NAME = "@pymodel/dsh-tavily";
+/** Let the first launch settle before asking the registry, then check twice a day. */
+export const AUTO_UPDATE_DELAY_MS = 30_000;
+export const AUTO_UPDATE_INTERVAL_MS = 6 * 60 * 60 * 1000;
 const TAVILY_HOST = "https://api.tavily.com";
 const DEFAULT_TIMEOUT_MS = 30_000;
 /** Used only when the caller sends no bound; dsh-tool-web always sends one. */
 const DEFAULT_MAX_RESULTS = 5;
 /** The one credential the server, the settings card and the MCP row all read. */
 export const KEY_REF = "TAVILY_API_KEY";
-/** Non-secret switch stored via the credentials plane so the settings card can write it on 0.1.5. */
-export const ENABLED_REF = "TAVILY_SEARCH_ENABLED";
 /** Under the authenticated shared `/api` channel; the card calls it relative to the page. */
 export const PROBE_PATH = "/api/tavily-probe";
 
@@ -28,6 +29,8 @@ export const Config = z.object({
   searchTimeoutMs: z.number().step(1).min(1).default(DEFAULT_TIMEOUT_MS),
   searchDepth: z.string().default("basic"),
   autoParameters: z.boolean().default(false),
+  /** Check the npm registry from DSH's plugin manager and install newer compatible releases. */
+  autoUpdate: z.boolean().default(true),
 });
 
 function throwIfAborted(signal) {
@@ -36,12 +39,6 @@ function throwIfAborted(signal) {
 
 function isAbortError(error) {
   return error instanceof DOMException && (error.name === "AbortError" || error.name === "TimeoutError");
-}
-
-function truthy(value) {
-  if (value == null) return false;
-  const v = String(value).trim().toLowerCase();
-  return v === "true" || v === "1" || v === "yes" || v === "on";
 }
 
 const LOOPBACK_HOSTS = new Set(["127.0.0.1", "localhost", "[::1]"]);
@@ -223,21 +220,6 @@ async function searchTavily(query, opts, signal) {
   }
 }
 
-/**
- * The provider dsh-web-search-deepseek registered. Delegating to it keeps the
- * user's DeepSeek settings, account sign-in and session logging intact.
- * ponytail: dsh-web has no public lookup, so this reads its private
- * `searchProviders` Map (same shape 0.1.5-rc.2 … 0.2.1-alpha.4); switch to an
- * accessor if dsh-web ever exports one.
- */
-function officialDeepSeek(web) {
-  const provider = web.searchProviders?.get(DEEPSEEK_PROVIDER_ID);
-  if (!provider) {
-    throw new WebError("Tavily is off and the official DeepSeek search provider is not loaded", "WEB_PROVIDER_CONFIGURED_MISSING");
-  }
-  return provider;
-}
-
 function tavilyOptions(config, overrides) {
   return {
     baseURL: config.baseURL || TAVILY_HOST,
@@ -250,6 +232,11 @@ function tavilyOptions(config, overrides) {
 
 class TavilySearchProvider {
   id = TAVILY_PROVIDER_ID;
+  title = "Tavily";
+  description = {
+    en: "Web search through Tavily — keyless for lighter use, or with your own API key.",
+    zh: "通过 Tavily 进行网页搜索——可免密钥轻度使用，也可配置自己的 API 密钥。",
+  };
 
   constructor(ctx, config) {
     this.ctx = ctx;
@@ -262,12 +249,72 @@ class TavilySearchProvider {
 
   async search(request, signal) {
     throwIfAborted(signal);
-    if (!truthy(await resolveRef(this.ctx, ENABLED_REF))) {
-      return officialDeepSeek(this.ctx.web).search(request, signal);
-    }
     const apiKey = await resolveRef(this.ctx, KEY_REF);
     return searchTavily(request.query, tavilyOptions(this.config, { apiKey, maxResults: request.maxResults }), signal);
   }
+}
+
+/**
+ * Ask DSH's plugin manager for newer registry releases and install the newest
+ * one that declares a bundle and accepts the running DSH version. Only
+ * registry packages installed under their own name are updatable; linked
+ * checkouts, Git installs and custom aliases are left untouched. Never throws:
+ * a background update must not affect search availability.
+ */
+export async function autoUpdateSelf(pluginManager, packageName = PACKAGE_NAME) {
+  if (typeof pluginManager?.listVersions !== "function" || typeof pluginManager?.updateBundle !== "function") {
+    return { status: "unavailable" };
+  }
+  try {
+    const listing = await pluginManager.listVersions(packageName);
+    if (listing?.status !== "listed") {
+      return { status: "skipped", reason: listing?.problem ?? listing?.status ?? "not-listed" };
+    }
+    const next = listing.versions.find((version) => version.bundle && !version.incompatible && !version.deprecated);
+    if (!next) return { status: "current", installed: listing.installed };
+    const update = await pluginManager.updateBundle(packageName, next.version);
+    const application = update?.result?.application ?? "unknown";
+    const ok = application === "applied" || application === "restart-required";
+    return {
+      status: ok ? "updated" : "failed",
+      installed: listing.installed,
+      version: next.version,
+      application,
+      step: update?.step,
+      updated: ok,
+    };
+  } catch (error) {
+    return { status: "failed", error: error instanceof Error ? error.message : String(error) };
+  }
+}
+
+function runAutoUpdate(ctx, config) {
+  if (config.autoUpdate === false) return;
+  ctx.inject(["pluginManager"], (scope) => {
+    let timer;
+    let disposed = false;
+    const schedule = (delay) => {
+      timer = setTimeout(async () => {
+        if (disposed) return;
+        const outcome = await autoUpdateSelf(scope.pluginManager);
+        if (disposed) return;
+        if (outcome.status === "updated") {
+          scope.logger?.info?.("tavily: updating %s → %s (%s)", outcome.installed, outcome.version, outcome.application);
+        } else if (outcome.status === "failed") {
+          scope.logger?.warn?.("tavily: automatic update did not complete: %s", outcome.error ?? outcome.application ?? "unknown");
+        }
+        schedule(AUTO_UPDATE_INTERVAL_MS);
+      }, delay);
+      timer.unref?.();
+    };
+    scope.effect(() => {
+      schedule(AUTO_UPDATE_DELAY_MS);
+      return () => {
+        disposed = true;
+        if (timer !== undefined) clearTimeout(timer);
+      };
+    }, "tavily auto-update");
+  });
 }
 
 /** One real search with the draft key, the saved key, or none (keyless). Never throws. */
@@ -288,18 +335,12 @@ async function probe(ctx, config, request) {
   }
 }
 
-export function apply(ctx, config) {
+export function apply(ctx, config = {}) {
   ctx.web.registerSearchProvider(new TavilySearchProvider(ctx, config));
 
-  // The card is this plugin's settings page. 0.1.5 needs the namespace
-  // registered for its Settings list; 0.1.7+ instead takes a presentation
-  // policy saying the plugin ships its own page.
+  // The card is this plugin's settings page, so DSH does not auto-generate one.
   ctx.inject(["settings"], (child) => {
-    if (typeof child.settings.configure === "function") {
-      child.effect(() => child.settings.configure({ auto: false }, ctx.fiber));
-    } else {
-      child.settings.register?.("web-search-tavily", Config);
-    }
+    child.effect(() => child.settings.configure({ auto: false }, ctx.fiber), "tavily settings page");
   });
 
   // Registered on the Connection's shared /api channel, so the host's Host /
@@ -313,4 +354,6 @@ export function apply(ctx, config) {
       fetch: (request) => probe(ctx, config, request),
     }), "tavily probe route");
   });
+
+  runAutoUpdate(ctx, config);
 }
