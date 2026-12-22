@@ -27,7 +27,8 @@ jobs:
       - uses: actions/setup-node@v6
         with:
           node-version: "24"
-          registry-url: "https://registry.npmjs.org"
+          # Do not set registry-url: setup-node would write a placeholder
+          # NODE_AUTH_TOKEN, which masks npm's automatic OIDC detection.
       - run: pnpm install --frozen-lockfile
       - run: pnpm test
       - name: Publish to npm with OIDC
